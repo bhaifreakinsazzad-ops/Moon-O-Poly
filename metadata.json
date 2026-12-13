@@ -1,0 +1,8 @@
+{
+  "name": "Moon-O-Poly",
+  "description": "A lunar-themed orbital board game of buying moon sectors, building bio-domes, and outlasting rivals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

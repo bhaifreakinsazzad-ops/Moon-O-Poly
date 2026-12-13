@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Moon-O-Poly</string>
+    <string name="tagline_game_version">GAME v1.0 • ORBITAL EDITION</string>
+    <string name="cd_moon_colony_banner">Illustration of a glowing lunar colony dome with Earth rising in the starry sky</string>
+    <string name="cd_roll_dice">Roll Orbital Dice</string>
+    <string name="cd_end_turn">End Turn</string>
+    <string name="cd_open_rules">View Game Rules</string>
+    <string name="cd_open_portfolio">Manage Owned Sectors</string>
+    <string name="cd_new_game">Start New Game</string>
+</resources>
