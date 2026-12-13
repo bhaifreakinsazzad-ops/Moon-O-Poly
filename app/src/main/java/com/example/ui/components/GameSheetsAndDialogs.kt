@@ -60,7 +60,8 @@ fun PurchaseTileDialog(
     tile: BoardTile,
     player: Player,
     onBuy: () -> Unit,
-    onPass: () -> Unit
+    onPass: () -> Unit,
+    onOpenBank: () -> Unit
 ) {
     val canAfford = player.credits >= tile.price
     AlertDialog(
@@ -88,24 +89,36 @@ fun PurchaseTileDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatRow("Purchase Price", "MC ${tile.price}", MaterialTheme.colorScheme.primary)
                 if (tile.type == TileType.PROPERTY) {
-                    StatRow("Base Rent", "MC ${tile.baseRent}")
-                    StatRow("Full Set Rent", "MC ${tile.baseRent * 2}")
-                    StatRow("Outpost Build Cost", "MC ${tile.buildCost}")
-                    StatRow("Bio-Dome Rent", "MC ${tile.baseRent * 34}", MaterialTheme.colorScheme.secondary)
+                    StatRow("Base Rent", "MC ${tile.rentForOutpostLevel(0, false)}")
+                    StatRow("Full Color Set", "MC ${tile.rentForOutpostLevel(0, true)}")
+                    StatRow("1 Oxygen Station", "MC ${tile.rentForOutpostLevel(1, true)}")
+                    StatRow("2 Oxygen Stations", "MC ${tile.rentForOutpostLevel(2, true)}")
+                    StatRow("3 Oxygen Stations", "MC ${tile.rentForOutpostLevel(3, true)}")
+                    StatRow("Bio-Dome", "MC ${tile.rentForOutpostLevel(4, true)}", MaterialTheme.colorScheme.secondary)
+                    StatRow("Construction Cost", "MC ${tile.buildCost}")
                 } else if (tile.type == TileType.SPACEPORT) {
                     StatRow("1 / 2 / 3 Spaceports", "MC 30 / 70 / 140")
                 } else if (tile.type == TileType.UTILITY) {
                     StatRow("1 / 2 Utilities", "4x / 10x Dice Roll")
                 }
+                StatRow("Mortgage Value", "MC ${tile.mortgageValue}")
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 StatRow(
                     "Your Balance",
                     "MC ${player.credits}",
                     if (canAfford) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
                 )
+                TextButton(
+                    onClick = onOpenBank,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("purchase_open_bank_button")
+                ) {
+                    Text("Open Lunar Bank & Check Portfolio")
+                }
             }
         },
         confirmButton = {
@@ -223,7 +236,7 @@ fun DebtResolutionDialog(
                 )
                 if (!isSolvent) {
                     Text(
-                        text = "Mortgage sectors or sell outposts to raise MC ${debt.amountOwed - player.credits} more.",
+                        text = "Mortgage sectors or salvage Oxygen Stations / Bio-Domes in the Lunar Bank to raise MC ${debt.amountOwed - player.credits} more.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -251,7 +264,7 @@ fun DebtResolutionDialog(
                             .fillMaxWidth()
                             .testTag("raise_funds_button")
                     ) {
-                        Text("Manage Sectors to Raise Funds")
+                        Text("Open Lunar Bank to Raise Funds")
                     }
                     OutlinedButton(
                         onClick = onDeclareBankruptcy,
@@ -405,13 +418,31 @@ fun TileInspectorSheet(
             }
 
             if (tile.price > 0) {
+                val hasSet = tile.hasMonopoly(state.tiles)
                 StatRow("Deed Price", "MC ${tile.price}")
-                StatRow("Current Rent", "MC ${tile.calculateRent(state.tiles, state.diceTotal)}", MaterialTheme.colorScheme.primary)
+                StatRow("Active Rent", "MC ${tile.calculateRent(state.tiles, state.diceTotal)}", MaterialTheme.colorScheme.primary)
                 if (tile.type == TileType.PROPERTY) {
-                    StatRow("Outposts / Bio-Dome", if (tile.outpostsCount >= 4) "Grand Bio-Dome" else "${tile.outpostsCount} / 3 Outposts")
-                    StatRow("1 / 2 / 3 / Dome Rent", "${tile.baseRent * 4} / ${tile.baseRent * 10} / ${tile.baseRent * 20} / ${tile.baseRent * 34}")
+                    StatRow("Development", tile.structureLabel)
+                    StatRow(
+                        "Base / Set (2x)",
+                        "MC ${tile.rentForOutpostLevel(0, false)} / MC ${tile.rentForOutpostLevel(0, true)}",
+                        if (tile.outpostsCount == 0 && hasSet) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                    )
+                    StatRow(
+                        "1 / 2 / 3 O₂ Stations",
+                        "MC ${tile.rentForOutpostLevel(1, true)} / ${tile.rentForOutpostLevel(2, true)} / ${tile.rentForOutpostLevel(3, true)}"
+                    )
+                    StatRow(
+                        "Bio-Dome",
+                        "MC ${tile.rentForOutpostLevel(4, true)}",
+                        if (tile.outpostsCount >= 4) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                    )
+                } else if (tile.type == TileType.SPACEPORT) {
+                    StatRow("1 / 2 / 3 Spaceports", "MC 30 / MC 70 / MC 140")
+                } else if (tile.type == TileType.UTILITY) {
+                    StatRow("1 / 2 Utilities", "4x / 10x Dice Total")
                 }
-                StatRow("Mortgage Value", "MC ${tile.mortgageValue}")
+                StatRow("Mortgage / Unmortgage", "MC ${tile.mortgageValue} / MC ${tile.unmortgageCost}")
             }
 
             if (canManage && tile.price > 0) {
@@ -436,7 +467,7 @@ fun TileInspectorSheet(
                         ) {
                             Icon(Icons.Rounded.AddHomeWork, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (tile.outpostsCount == 3) "Bio-Dome (${tile.buildCost})" else "Outpost (${tile.buildCost})")
+                            Text(if (tile.outpostsCount == 3) "Bio-Dome (${tile.buildCost})" else "+O₂ Station (${tile.buildCost})")
                         }
                     }
 
@@ -447,7 +478,7 @@ fun TileInspectorSheet(
                         ) {
                             Icon(Icons.Rounded.Sell, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Sell (+${tile.buildCost / 2})")
+                            Text("Salvage (+${tile.outpostSalvageValue})")
                         }
                     } else {
                         val canUnmortgage = !tile.isMortgaged || active!!.credits >= tile.unmortgageCost
@@ -463,157 +494,6 @@ fun TileInspectorSheet(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PortfolioManagerSheet(
-    state: GameUiState,
-    onDismiss: () -> Unit,
-    onBuildOutpost: (Int) -> Unit,
-    onSellOutpost: (Int) -> Unit,
-    onToggleMortgage: (Int) -> Unit
-) {
-    val active = state.activePlayer ?: return
-    val ownedTiles = state.tiles.filter { it.ownerId == active.id }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("${active.name}'s Sectors", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        "Balance: MC ${active.credits} • ${ownedTiles.size} deeds",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close portfolio")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (ownedTiles.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp)
-                ) {
-                    Text(
-                        text = "No lunar deeds acquired yet. Roll the dice and claim an unowned sector!",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(24.dp)
-                    )
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.height(340.dp)
-                ) {
-                    items(ownedTiles, key = { it.index }) { tile ->
-                        val hasSet = tile.hasMonopoly(state.tiles)
-                        val group = state.tiles.filter { it.sectorColor == tile.sectorColor && it.type == TileType.PROPERTY }
-                        val canBuild = tile.type == TileType.PROPERTY &&
-                            hasSet &&
-                            !tile.isMortgaged &&
-                            tile.outpostsCount < 4 &&
-                            active.credits >= tile.buildCost &&
-                            group.all { !it.isMortgaged && tile.outpostsCount <= it.outpostsCount }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(tile.sectorColor.colorValue))
-                                        )
-                                        Text(tile.name, style = MaterialTheme.typography.titleMedium)
-                                    }
-                                    Text(
-                                        text = if (tile.isMortgaged) "MORTGAGED" else "Rent MC ${tile.calculateRent(state.tiles, state.diceTotal)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (tile.isMortgaged) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (tile.type == TileType.PROPERTY && hasSet) {
-                                        Button(
-                                            onClick = { onBuildOutpost(tile.index) },
-                                            enabled = canBuild,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                if (tile.outpostsCount >= 4) "Max Dome"
-                                                else if (tile.outpostsCount == 3) "Dome (${tile.buildCost})"
-                                                else "+Outpost (${tile.buildCost})"
-                                            )
-                                        }
-                                    }
-                                    if (tile.outpostsCount > 0) {
-                                        OutlinedButton(
-                                            onClick = { onSellOutpost(tile.index) },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("Sell (+${tile.buildCost / 2})")
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = { onToggleMortgage(tile.index) },
-                                            enabled = !tile.isMortgaged || active.credits >= tile.unmortgageCost,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(if (tile.isMortgaged) "Unmortgage (${tile.unmortgageCost})" else "Mortgage (+${tile.mortgageValue})")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
@@ -643,10 +523,10 @@ fun GameRulesSheet(onDismiss: () -> Unit) {
                 }
             }
             RuleBullet("1. Orbital Loop", "Roll 2 dice to orbit the 24-sector lunar ring. Collect MC 200 each time you pass Launchpad.")
-            RuleBullet("2. Claim & Upgrade", "Acquire unowned Sectors, Spaceports, and Utilities. Own every sector in a color group to double base rent and build Outposts & Bio-Domes.")
-            RuleBullet("3. Doubles & Quarantine", "Roll doubles for a bonus roll! Three doubles in a row—or landing on Meteor Lockdown—sends you to Crater Quarantine.")
-            RuleBullet("4. Lunar Oasis Pool", "Taxes and penalties fill the Colony Pool. Land on Lunar Oasis (if enabled) to claim the entire jackpot.")
-            RuleBullet("5. Victory", "Tap any tile anytime to inspect its deed or manage mortgages. Outlast rival commanders to win!")
+            RuleBullet("2. Claim & Upgrade", "Acquire unowned Sectors, Spaceports, and Utilities. Own every sector in a color group to double base rent and build Oxygen Stations & Bio-Domes.")
+            RuleBullet("3. Lunar Bank & Mortgages", "Open the Lunar Bank anytime to track Moon-Credits, inspect market deeds, mortgage sectors, or liquidate structures.")
+            RuleBullet("4. Doubles & Quarantine", "Roll doubles for a bonus roll! Three doubles in a row—or landing on Meteor Lockdown—sends you to Crater Quarantine.")
+            RuleBullet("5. Victory", "Tap any tile anytime to inspect its deed. Outlast rival commanders to become the Lunar Tycoon!")
             Spacer(modifier = Modifier.height(14.dp))
         }
     }

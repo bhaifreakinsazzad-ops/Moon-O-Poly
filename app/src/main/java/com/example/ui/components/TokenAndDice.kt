@@ -68,23 +68,38 @@ fun PlayerTokenBadge(
 fun OrbitalDie(
     value: Int,
     isRolling: Boolean,
+    rollTick: Int = 0,
     size: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
+    val targetRotation = if (isRolling) {
+        if (rollTick % 2 == 0) -16f else 16f
+    } else {
+        0f
+    }
     val rotation by animateFloatAsState(
-        targetValue = if (isRolling) 18f else 0f,
-        animationSpec = spring(dampingRatio = 0.4f, stiffness = 400f),
+        targetValue = targetRotation,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
         label = "die_rotation"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (isRolling) 1.1f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 450f),
+        label = "die_scale"
     )
 
     Box(
         modifier = modifier
-            .size(size)
+            .size(size * scale)
             .rotate(rotation)
-            .shadow(6.dp, RoundedCornerShape(10.dp))
+            .shadow(if (isRolling) 10.dp else 6.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.onBackground)
-            .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            .border(
+                width = if (isRolling) 2.5.dp else 1.5.dp,
+                color = if (isRolling) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(10.dp)
+            )
             .padding(6.dp)
     ) {
         val pipColor = MaterialTheme.colorScheme.background

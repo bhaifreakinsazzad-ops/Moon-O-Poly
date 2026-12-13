@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.MoonBoardData
 import com.example.data.SettingsRepository
 import com.example.data.StoredGameSettings
+import com.example.model.BankTransaction
+import com.example.model.BankTransactionType
 import com.example.model.BoardTile
 import com.example.model.CardEffect
 import com.example.model.DeckType
@@ -105,15 +107,16 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
         val player = state.activePlayer ?: return
         if (state.phase != TurnPhase.ReadyToRoll) return
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(phase = TurnPhase.Rolling) }
+        _uiState.update { it.copy(phase = TurnPhase.Rolling, moveStepCurrent = 0, moveStepTotal = 0) }
 
-            // Brief tactile dice shuffle animation
-            repeat(6) {
+        viewModelScope.launch {
+            // Animated orbital dice shuffle
+            repeat(8) { tick ->
                 _uiState.update {
                     it.copy(
                         diceOne = Random.nextInt(1, 7),
-                        diceTwo = Random.nextInt(1, 7)
+                        diceTwo = Random.nextInt(1, 7),
+                        diceRollTick = tick + 1
                     )
                 }
                 delay(65)
@@ -124,7 +127,7 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
             val total = d1 + d2
             val isDoubles = d1 == d2
 
-            _uiState.update { it.copy(diceOne = d1, diceTwo = d2) }
+            _uiState.update { it.copy(diceOne = d1, diceTwo = d2, diceRollTick = 0) }
 
             val current = _uiState.value.activePlayer ?: return@launch
             if (current.inQuarantine) {
@@ -217,27 +220,39 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
         collectLaunchpad: Boolean,
         bonusRollEarned: Boolean
     ) {
-        _uiState.update { it.copy(phase = TurnPhase.Moving) }
         val boardSize = 24
         val direction = if (steps >= 0) 1 else -1
         val count = kotlin.math.abs(steps)
 
-        repeat(count) {
-            delay(130)
+        _uiState.update {
+            it.copy(
+                phase = TurnPhase.Moving,
+                moveStepCurrent = 0,
+                moveStepTotal = count
+            )
+        }
+
+        repeat(count) { stepIdx ->
+            delay(155)
             val p = _uiState.value.players.firstOrNull { it.id == playerId } ?: return
             val nextPos = ((p.position + direction) % boardSize + boardSize) % boardSize
             val passedGo = direction > 0 && nextPos == 0 && collectLaunchpad
             updatePlayer(playerId) { current ->
                 current.copy(
                     position = nextPos,
-                    credits = if (passedGo) current.credits + 200 else current.credits
+                    credits = if (passedGo) current.credits + 200 else current.credits,
+                    orbitsCompleted = if (direction > 0 && nextPos == 0) current.orbitsCompleted + 1 else current.orbitsCompleted
                 )
             }
+            _uiState.update { it.copy(moveStepCurrent = stepIdx + 1) }
             if (passedGo) {
-                appendLog("${p.name} passed Launchpad! +MC 200.", p.colorValue)
+                recordTransaction(p, "Orbit #${p.orbitsCompleted + 1} Launchpad Bonus", +200, BankTransactionType.LAUNCHPAD)
+                appendLog("${p.name} completed Orbit #${p.orbitsCompleted + 1} past Launchpad! +MC 200.", p.colorValue)
             }
         }
 
+        delay(120)
+        _uiState.update { it.copy(moveStepCurrent = 0, moveStepTotal = 0) }
         val landedPlayer = _uiState.value.players.firstOrNull { it.id == playerId } ?: return
         resolveLanding(landedPlayer, bonusRollEarned)
     }
@@ -256,6 +271,7 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
                     val jackpot = state.colonyPool
                     updatePlayer(player.id) { it.copy(credits = it.credits + jackpot) }
                     _uiState.update { it.copy(colonyPool = 0) }
+                    recordTransaction(player, "Lunar Oasis Jackpot", +jackpot, BankTransactionType.TAX_OR_CARD)
                     appendLog("${player.name} docked at Lunar Oasis and claimed the MC $jackpot Colony Jackpot!", player.colorValue)
                 } else {
                     appendLog("${player.name} is resting at Lunar Oasis.", player.colorValue)
@@ -340,6 +356,7 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
 
         updatePlayer(player.id) { it.copy(credits = it.credits - tile.price) }
         updateTile(tile.index) { it.copy(ownerId = player.id) }
+        recordTransaction(player, "Acquired ${tile.name}", -tile.price, BankTransactionType.PURCHASE)
         appendLog("${player.name} acquired ${tile.name} for MC ${tile.price}!", player.colorValue)
 
         val bonus = player.doublesStreak > 0
@@ -367,6 +384,7 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
         when (val effect = card.effect) {
             is CardEffect.GainCredits -> {
                 updatePlayer(player.id) { it.copy(credits = it.credits + effect.amount) }
+                recordTransaction(player, card.title, +effect.amount, BankTransactionType.TAX_OR_CARD)
                 appendLog("${card.title}: ${player.name} gained MC ${effect.amount}.", player.colorValue)
                 _uiState.update { it.copy(phase = TurnPhase.TurnComplete(bonus)) }
             }
@@ -400,9 +418,15 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
                 state.players.filter { it.id != player.id && !it.isBankrupt }.forEach { other ->
                     val transfer = minOf(other.credits, effect.amountEach)
                     updatePlayer(other.id) { it.copy(credits = it.credits - transfer) }
+                    if (transfer > 0) {
+                        recordTransaction(other, "${card.title} (${player.name})", -transfer, BankTransactionType.TAX_OR_CARD)
+                    }
                     totalCollected += transfer
                 }
                 updatePlayer(player.id) { it.copy(credits = it.credits + totalCollected) }
+                if (totalCollected > 0) {
+                    recordTransaction(player, card.title, +totalCollected, BankTransactionType.TAX_OR_CARD)
+                }
                 appendLog("${card.title}: ${player.name} collected MC $totalCollected from rivals.", player.colorValue)
                 _uiState.update { it.copy(phase = TurnPhase.TurnComplete(bonus)) }
             }
@@ -428,17 +452,21 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
 
             is CardEffect.AdvanceToTile -> {
                 val steps = ((effect.tileIndex - player.position) % 24 + 24) % 24
-                viewModelScope.launch {
-                    appendLog("${card.title}: ${player.name} warps to ${_uiState.value.tiles[effect.tileIndex].name}.", player.colorValue)
-                    if (steps == 0) {
-                        resolveLanding(player, bonus)
-                    } else {
+                if (steps == 0) {
+                    appendLog("${card.title}: ${player.name} holds orbit at ${_uiState.value.tiles[effect.tileIndex].name}.", player.colorValue)
+                    resolveLanding(player, bonus)
+                } else {
+                    _uiState.update { it.copy(phase = TurnPhase.Moving, moveStepCurrent = 0, moveStepTotal = steps) }
+                    viewModelScope.launch {
+                        appendLog("${card.title}: ${player.name} warps to ${_uiState.value.tiles[effect.tileIndex].name}.", player.colorValue)
                         movePlayerStepByStep(player.id, steps, effect.collectLaunchpad, bonus)
                     }
                 }
             }
 
             is CardEffect.MoveRelative -> {
+                val count = kotlin.math.abs(effect.steps)
+                _uiState.update { it.copy(phase = TurnPhase.Moving, moveStepCurrent = 0, moveStepTotal = count) }
                 viewModelScope.launch {
                     appendLog("${card.title}: ${player.name} shifts ${effect.steps} sectors.", player.colorValue)
                     movePlayerStepByStep(player.id, effect.steps, collectLaunchpad = false, bonusRollEarned = bonus)
@@ -463,7 +491,8 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
         updatePlayer(player.id) { it.copy(credits = it.credits - tile.buildCost) }
         updateTile(tileIndex) { it.copy(outpostsCount = it.outpostsCount + 1) }
 
-        val label = if (tile.outpostsCount + 1 == 4) "Grand Bio-Dome" else "Outpost #${tile.outpostsCount + 1}"
+        val label = if (tile.outpostsCount + 1 == 4) "Bio-Dome" else "Oxygen Station #${tile.outpostsCount + 1}"
+        recordTransaction(player, "Built $label (${tile.shortName})", -tile.buildCost, BankTransactionType.CONSTRUCTION)
         appendLog("${player.name} built $label on ${tile.name} (-MC ${tile.buildCost}).", player.colorValue)
     }
 
@@ -474,10 +503,12 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
 
         if (tile.ownerId != player.id || tile.outpostsCount <= 0) return
 
-        val refund = tile.buildCost / 2
+        val refund = tile.outpostsCount.let { tile.outpostSalvageValue }
+        val removedLabel = if (tile.outpostsCount == 4) "Bio-Dome" else "Oxygen Station"
         updatePlayer(player.id) { it.copy(credits = it.credits + refund) }
         updateTile(tileIndex) { it.copy(outpostsCount = it.outpostsCount - 1) }
-        appendLog("${player.name} salvaged structure on ${tile.name} (+MC $refund).", player.colorValue)
+        recordTransaction(player, "Salvaged $removedLabel (${tile.shortName})", +refund, BankTransactionType.CONSTRUCTION)
+        appendLog("${player.name} salvaged $removedLabel on ${tile.name} (+MC $refund).", player.colorValue)
     }
 
     fun toggleMortgage(tileIndex: Int) {
@@ -489,10 +520,12 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
         if (!tile.isMortgaged) {
             updatePlayer(player.id) { it.copy(credits = it.credits + tile.mortgageValue) }
             updateTile(tileIndex) { it.copy(isMortgaged = true) }
+            recordTransaction(player, "Mortgaged ${tile.shortName}", +tile.mortgageValue, BankTransactionType.MORTGAGE)
             appendLog("${player.name} mortgaged ${tile.name} (+MC ${tile.mortgageValue}).", player.colorValue)
         } else if (player.credits >= tile.unmortgageCost) {
             updatePlayer(player.id) { it.copy(credits = it.credits - tile.unmortgageCost) }
             updateTile(tileIndex) { it.copy(isMortgaged = false) }
+            recordTransaction(player, "Unmortgaged ${tile.shortName}", -tile.unmortgageCost, BankTransactionType.MORTGAGE)
             appendLog("${player.name} unmortgaged ${tile.name} (-MC ${tile.unmortgageCost}).", player.colorValue)
         }
     }
@@ -511,12 +544,17 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
 
     fun declareBankruptcy() {
         val state = _uiState.value
-        val debt = state.phase as? TurnPhase.DebtResolution ?: return
+        val debt = state.phase as? TurnPhase.DebtResolution
         val player = state.activePlayer ?: return
 
         val remainingCash = player.credits.coerceAtLeast(0)
-        if (debt.creditorId != null) {
-            updatePlayer(debt.creditorId) { it.copy(credits = it.credits + remainingCash) }
+        val creditorId = debt?.creditorId
+        if (creditorId != null) {
+            updatePlayer(creditorId) { it.copy(credits = it.credits + remainingCash) }
+            val creditor = _uiState.value.players.firstOrNull { it.id == creditorId }
+            if (creditor != null && remainingCash > 0) {
+                recordTransaction(creditor, "Bankruptcy Settlement (${player.name})", +remainingCash, BankTransactionType.BANKRUPTCY)
+            }
         } else {
             _uiState.update { it.copy(colonyPool = it.colonyPool + remainingCash) }
         }
@@ -526,17 +564,18 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
             val updatedTiles = current.tiles.map { tile ->
                 if (tile.ownerId == player.id) {
                     tile.copy(
-                        ownerId = debt.creditorId,
+                        ownerId = creditorId,
                         outpostsCount = 0,
-                        isMortgaged = if (debt.creditorId == null) false else tile.isMortgaged
+                        isMortgaged = if (creditorId == null) false else tile.isMortgaged
                     )
                 } else {
                     tile
                 }
             }
-            current.copy(tiles = updatedTiles)
+            current.copy(tiles = updatedTiles, showPortfolioSheet = false)
         }
 
+        recordTransaction(player, "Declared Bankruptcy", -remainingCash, BankTransactionType.BANKRUPTCY)
         updatePlayer(player.id) { it.copy(credits = 0, isBankrupt = true, doublesStreak = 0) }
         appendLog("${player.name} declared bankruptcy!", 0xFFFB7185L)
 
@@ -738,9 +777,18 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun chargePlayer(playerId: Int, amount: Int, creditorId: Int?, reason: String) {
+        val payer = _uiState.value.players.firstOrNull { it.id == playerId }
+        val type = if (creditorId != null) BankTransactionType.RENT else BankTransactionType.TAX_OR_CARD
         updatePlayer(playerId) { it.copy(credits = it.credits - amount) }
+        if (payer != null) {
+            recordTransaction(payer, reason, -amount, type)
+        }
         if (creditorId != null) {
+            val creditor = _uiState.value.players.firstOrNull { it.id == creditorId }
             updatePlayer(creditorId) { it.copy(credits = it.credits + amount) }
+            if (creditor != null) {
+                recordTransaction(creditor, reason, +amount, type)
+            }
         } else {
             _uiState.update { it.copy(colonyPool = it.colonyPool + amount) }
         }
@@ -772,6 +820,28 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
             state.copy(
                 tiles = state.tiles.map { if (it.index == tileIndex) transform(it) else it }
             )
+        }
+    }
+
+    private fun recordTransaction(
+        player: Player,
+        title: String,
+        amountDelta: Int,
+        type: BankTransactionType
+    ) {
+        _uiState.update { state ->
+            logSequence += 1
+            val entry = BankTransaction(
+                id = logSequence,
+                turnNumber = state.turnNumber,
+                playerId = player.id,
+                playerName = player.name,
+                playerColorValue = player.colorValue,
+                title = title,
+                amountDelta = amountDelta,
+                type = type
+            )
+            state.copy(transactions = (listOf(entry) + state.transactions).take(50))
         }
     }
 

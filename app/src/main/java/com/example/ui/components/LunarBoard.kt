@@ -58,6 +58,12 @@ import com.example.model.Player
 import com.example.model.TileType
 import com.example.model.TurnPhase
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.scale
+
 @Composable
 fun LunarBoard(
     state: GameUiState,
@@ -91,20 +97,66 @@ fun LunarBoard(
             // 24 Perimeter Tiles
             state.tiles.forEach { tile ->
                 val (row, col) = MoonBoardData.gridPositionForTile(tile.index)
-                val playersHere = state.players.filter { !it.isBankrupt && it.position == tile.index }
                 val owner = state.players.firstOrNull { it.id == tile.ownerId }
                 val isActivePlayerTile = state.activePlayer?.position == tile.index
 
                 BoardTileCell(
                     tile = tile,
+                    allTiles = state.tiles,
+                    diceTotal = state.diceTotal,
                     owner = owner,
-                    playersHere = playersHere,
                     isActiveHighlight = isActivePlayerTile,
                     cellSize = cellSize,
                     onClick = { onTileClick(tile.index) },
                     modifier = Modifier
                         .offset(x = cellSize * col, y = cellSize * row)
                         .size(cellSize)
+                )
+            }
+
+            // Animated Orbital Player Tokens Layer
+            val activePlayers = state.players.filter { !it.isBankrupt }
+            val tokenSize = if (cellSize < 52.dp) 18.dp else 22.dp
+            activePlayers.forEach { player ->
+                val sameTileGroup = activePlayers.filter { it.position == player.position }
+                val slotIndex = sameTileGroup.indexOfFirst { it.id == player.id }.coerceAtLeast(0)
+                val (row, col) = MoonBoardData.gridPositionForTile(player.position)
+
+                val subOffsetX = when (sameTileGroup.size) {
+                    1 -> (cellSize - tokenSize) / 2f
+                    2 -> if (slotIndex == 0) cellSize * 0.16f else cellSize * 0.52f
+                    else -> if (slotIndex % 2 == 0) cellSize * 0.14f else cellSize * 0.54f
+                }
+                val subOffsetY = when (sameTileGroup.size) {
+                    1, 2 -> (cellSize - tokenSize) / 2f
+                    else -> if (slotIndex < 2) cellSize * 0.18f else cellSize * 0.54f
+                }
+
+                val animX by animateDpAsState(
+                    targetValue = cellSize * col + subOffsetX,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+                    label = "token_x_${player.id}"
+                )
+                val animY by animateDpAsState(
+                    targetValue = cellSize * row + subOffsetY,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+                    label = "token_y_${player.id}"
+                )
+                val isStepping = state.phase == TurnPhase.Moving && state.activePlayer?.id == player.id
+                val hopScale by animateFloatAsState(
+                    targetValue = if (isStepping) 1.24f else 1f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+                    label = "token_scale_${player.id}"
+                )
+
+                PlayerTokenBadge(
+                    token = player.token,
+                    color = Color(player.colorValue),
+                    size = tokenSize,
+                    modifier = Modifier
+                        .offset(x = animX, y = animY)
+                        .scale(hopScale)
+                        .testTag("player_token_${player.id}")
                 )
             }
         }
@@ -176,21 +228,52 @@ private fun CentralCommandHub(
                     }
                 }
 
-                // Dice Pair
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Dice Pair + Live Roll/Movement Readout
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    val dieSize = if (isCompactHub) 36.dp else 44.dp
-                    OrbitalDie(
-                        value = state.diceOne,
-                        isRolling = state.phase == TurnPhase.Rolling,
-                        size = dieSize
-                    )
-                    OrbitalDie(
-                        value = state.diceTwo,
-                        isRolling = state.phase == TurnPhase.Rolling,
-                        size = dieSize
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val dieSize = if (isCompactHub) 34.dp else 44.dp
+                        OrbitalDie(
+                            value = state.diceOne,
+                            isRolling = state.phase == TurnPhase.Rolling,
+                            rollTick = state.diceRollTick,
+                            size = dieSize
+                        )
+                        OrbitalDie(
+                            value = state.diceTwo,
+                            isRolling = state.phase == TurnPhase.Rolling,
+                            rollTick = state.diceRollTick,
+                            size = dieSize
+                        )
+                    }
+
+                    val readoutText = when {
+                        state.phase == TurnPhase.Rolling -> "ROLLING ORBITAL DICE..."
+                        state.phase == TurnPhase.Moving && state.moveStepTotal > 0 -> {
+                            val currentTileName = active?.let { state.tiles.getOrNull(it.position)?.shortName } ?: ""
+                            "STEP ${state.moveStepCurrent}/${state.moveStepTotal} • $currentTileName"
+                        }
+                        state.isDoubles -> "SUM ${state.diceTotal} • DOUBLES!"
+                        else -> "DICE TOTAL: ${state.diceTotal}"
+                    }
+
+                    Text(
+                        text = readoutText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = if (isCompactHub) 8.5.sp else 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (state.isDoubles && state.phase != TurnPhase.Rolling) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
+                        maxLines = 1
                     )
                 }
 
@@ -245,8 +328,9 @@ private fun CentralCommandHub(
 @Composable
 private fun BoardTileCell(
     tile: BoardTile,
+    allTiles: List<BoardTile>,
+    diceTotal: Int,
     owner: Player?,
-    playersHere: List<Player>,
     isActiveHighlight: Boolean,
     cellSize: Dp,
     onClick: () -> Unit,
@@ -372,7 +456,7 @@ private fun BoardTileCell(
 
                 if (tile.price > 0) {
                     Text(
-                        text = if (owner != null) "R${tile.calculateRent(listOf(tile), 7)}" else "${tile.price}",
+                        text = if (owner != null) "R${tile.calculateRent(allTiles, diceTotal)}" else "${tile.price}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = if (isSmallTile) 7.sp else 8.sp
                         ),
@@ -390,24 +474,6 @@ private fun BoardTileCell(
                         .height(3.dp)
                         .background(Color(owner.colorValue))
                 )
-            }
-        }
-
-        // Player Tokens standing on this tile
-        if (playersHere.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy((-4).dp)
-            ) {
-                playersHere.forEach { p ->
-                    PlayerTokenBadge(
-                        token = p.token,
-                        color = Color(p.colorValue),
-                        size = if (isSmallTile) 16.dp else 20.dp
-                    )
-                }
             }
         }
     }

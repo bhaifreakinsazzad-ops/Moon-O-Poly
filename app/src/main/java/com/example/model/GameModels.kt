@@ -47,7 +47,23 @@ data class BoardTile(
     val subtitle: String = ""
 ) {
     val mortgageValue: Int get() = price / 2
-    val unmortgageCost: Int get() = (mortgageValue * 1.1f).toInt()
+    val unmortgageCost: Int get() = (mortgageValue * 11 + 9) / 10
+    val outpostSalvageValue: Int get() = buildCost / 2
+    val netLiquidationValue: Int
+        get() {
+            if (ownerId == null) return 0
+            val structureValue = outpostsCount * outpostSalvageValue
+            val deedValue = if (isMortgaged) 0 else mortgageValue
+            return structureValue + deedValue
+        }
+
+    val structureLabel: String
+        get() = when {
+            outpostsCount >= 4 -> "Bio-Dome"
+            outpostsCount == 1 -> "1 Oxygen Station"
+            outpostsCount in 2..3 -> "$outpostsCount Oxygen Stations"
+            else -> "No Structures"
+        }
 
     fun hasMonopoly(allTiles: List<BoardTile>): Boolean {
         if (type != TileType.PROPERTY || ownerId == null) return false
@@ -55,18 +71,21 @@ data class BoardTile(
         return group.isNotEmpty() && group.all { it.ownerId == ownerId }
     }
 
+    fun rentForOutpostLevel(level: Int, hasFullSet: Boolean): Int {
+        if (type != TileType.PROPERTY) return 0
+        return when (level) {
+            0 -> if (hasFullSet) baseRent * 2 else baseRent
+            1 -> baseRent * 4
+            2 -> baseRent * 10
+            3 -> baseRent * 20
+            else -> baseRent * 34 // Grand Bio-Dome
+        }
+    }
+
     fun calculateRent(allTiles: List<BoardTile>, diceTotal: Int): Int {
         if (ownerId == null || isMortgaged) return 0
         return when (type) {
-            TileType.PROPERTY -> {
-                when (outpostsCount) {
-                    0 -> if (hasMonopoly(allTiles)) baseRent * 2 else baseRent
-                    1 -> baseRent * 4
-                    2 -> baseRent * 10
-                    3 -> baseRent * 20
-                    else -> baseRent * 34 // Bio-Dome
-                }
-            }
+            TileType.PROPERTY -> rentForOutpostLevel(outpostsCount, hasMonopoly(allTiles))
             TileType.SPACEPORT -> {
                 val ownedCount = allTiles.count { it.type == TileType.SPACEPORT && it.ownerId == ownerId && !it.isMortgaged }
                 when (ownedCount) {
@@ -105,7 +124,8 @@ data class Player(
     val quarantineTurns: Int = 0,
     val escapePasses: Int = 0,
     val isBankrupt: Boolean = false,
-    val doublesStreak: Int = 0
+    val doublesStreak: Int = 0,
+    val orbitsCompleted: Int = 0
 )
 
 enum class DeckType(val label: String) {
@@ -147,6 +167,27 @@ sealed interface TurnPhase {
     data class GameOver(val winnerId: Int) : TurnPhase
 }
 
+enum class BankTransactionType {
+    PURCHASE,
+    RENT,
+    LAUNCHPAD,
+    CONSTRUCTION,
+    MORTGAGE,
+    TAX_OR_CARD,
+    BANKRUPTCY
+}
+
+data class BankTransaction(
+    val id: Long,
+    val turnNumber: Int,
+    val playerId: Int,
+    val playerName: String,
+    val playerColorValue: Long,
+    val title: String,
+    val amountDelta: Int,
+    val type: BankTransactionType
+)
+
 data class GameLogEntry(
     val id: Long,
     val turnNumber: Int,
@@ -161,11 +202,15 @@ data class GameUiState(
     val tiles: List<BoardTile> = emptyList(),
     val diceOne: Int = 3,
     val diceTwo: Int = 4,
+    val diceRollTick: Int = 0,
+    val moveStepCurrent: Int = 0,
+    val moveStepTotal: Int = 0,
     val colonyPool: Int = 100,
     val oasisJackpotEnabled: Boolean = true,
     val turnNumber: Int = 1,
     val phase: TurnPhase = TurnPhase.ReadyToRoll,
     val logs: List<GameLogEntry> = emptyList(),
+    val transactions: List<BankTransaction> = emptyList(),
     val inspectedTileIndex: Int? = null,
     val showPortfolioSheet: Boolean = false,
     val showRulesSheet: Boolean = false
@@ -175,4 +220,20 @@ data class GameUiState(
 
     val diceTotal: Int
         get() = diceOne + diceTwo
+
+    val isDoubles: Boolean
+        get() = diceOne == diceTwo
+
+    fun netWorthFor(playerId: Int): Int {
+        val player = players.firstOrNull { it.id == playerId } ?: return 0
+        if (player.isBankrupt) return 0
+        val owned = tiles.filter { it.ownerId == playerId }
+        val deedAssets = owned.sumOf { if (it.isMortgaged) it.mortgageValue else it.price }
+        val structureAssets = owned.sumOf { it.outpostsCount * it.buildCost }
+        return player.credits + deedAssets + structureAssets
+    }
+
+    fun liquidationPotentialFor(playerId: Int): Int {
+        return tiles.filter { it.ownerId == playerId }.sumOf { it.netLiquidationValue }
+    }
 }

@@ -25,10 +25,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.SmartToy
@@ -64,12 +64,12 @@ import com.example.R
 import com.example.model.GameUiState
 import com.example.model.Player
 import com.example.model.TurnPhase
+import com.example.ui.components.BankingDashboardSheet
 import com.example.ui.components.DebtResolutionDialog
 import com.example.ui.components.EventCardDialog
 import com.example.ui.components.GameRulesSheet
 import com.example.ui.components.LunarBoard
 import com.example.ui.components.PlayerTokenBadge
-import com.example.ui.components.PortfolioManagerSheet
 import com.example.ui.components.PurchaseTileDialog
 import com.example.ui.components.TileInspectorSheet
 import com.example.ui.components.VictoryDialog
@@ -127,7 +127,7 @@ fun GameBoardScreen(
                         modifier = Modifier.testTag("open_rules_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.HelpOutline,
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                             contentDescription = stringResource(R.string.cd_open_rules)
                         )
                     }
@@ -206,7 +206,7 @@ fun GameBoardScreen(
 
     // Active Turn Overlays & Sheets
     val activePlayer = state.activePlayer
-    if (activePlayer != null && !activePlayer.isBot) {
+    if (activePlayer != null && !activePlayer.isBot && !state.showPortfolioSheet) {
         when (val phase = state.phase) {
             is TurnPhase.AwaitingPurchase -> {
                 val tile = state.tiles.getOrNull(phase.tileIndex)
@@ -215,7 +215,8 @@ fun GameBoardScreen(
                         tile = tile,
                         player = activePlayer,
                         onBuy = { viewModel.buyCurrentTile() },
-                        onPass = { viewModel.skipBuyCurrentTile() }
+                        onPass = { viewModel.skipBuyCurrentTile() },
+                        onOpenBank = { viewModel.setShowPortfolioSheet(true) }
                     )
                 }
             }
@@ -234,7 +235,7 @@ fun GameBoardScreen(
         }
     }
 
-    // Show Event Card for both Humans (interactive) and Bots (observable briefly)
+    // Show Event Card for human turns
     val cardPhase = state.phase as? TurnPhase.AwaitingCard
     if (cardPhase != null && activePlayer != null && !activePlayer.isBot) {
         EventCardDialog(
@@ -269,12 +270,20 @@ fun GameBoardScreen(
     }
 
     if (state.showPortfolioSheet) {
-        PortfolioManagerSheet(
+        BankingDashboardSheet(
             state = state,
             onDismiss = { viewModel.setShowPortfolioSheet(false) },
-            onBuildOutpost = { viewModel.buildOutpost(it) },
-            onSellOutpost = { viewModel.sellOutpost(it) },
-            onToggleMortgage = { viewModel.toggleMortgage(it) }
+            onBuildStructure = { viewModel.buildOutpost(it) },
+            onSellStructure = { viewModel.sellOutpost(it) },
+            onToggleMortgage = { viewModel.toggleMortgage(it) },
+            onInspectTile = {
+                viewModel.setShowPortfolioSheet(false)
+                viewModel.inspectTile(it)
+            },
+            onBuyCurrentTile = { viewModel.buyCurrentTile() },
+            onSkipCurrentTile = { viewModel.skipBuyCurrentTile() },
+            onResolveDebt = { viewModel.resolveDebt() },
+            onDeclareBankruptcy = { viewModel.declareBankruptcy() }
         )
     }
 
@@ -320,9 +329,11 @@ private fun PlayerRosterStrip(
         state.players.forEach { player ->
             val isActive = state.activePlayer?.id == player.id && !player.isBankrupt
             val ownedCount = state.tiles.count { it.ownerId == player.id }
+            val currentSector = state.tiles.getOrNull(player.position)?.shortName ?: "GO"
             PlayerHudCard(
                 player = player,
                 ownedCount = ownedCount,
+                currentSector = currentSector,
                 isActive = isActive,
                 modifier = Modifier.weight(1f)
             )
@@ -334,6 +345,7 @@ private fun PlayerRosterStrip(
 private fun PlayerHudCard(
     player: Player,
     ownedCount: Int,
+    currentSector: String,
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -383,12 +395,13 @@ private fun PlayerHudCard(
             )
             Text(
                 text = buildString {
-                    append("$ownedCount deeds")
+                    append("@$currentSector • $ownedCount")
                     if (player.inQuarantine) append(" • HOLD")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (player.inQuarantine) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -480,16 +493,30 @@ private fun TurnControlBar(
                                 }
                             }
                         } else {
-                            Button(
-                                onClick = { viewModel.rollDice() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("roll_dice_button")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Rounded.Casino, contentDescription = stringResource(R.string.cd_roll_dice))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Roll Orbital Dice", style = MaterialTheme.typography.titleMedium)
+                                OutlinedButton(
+                                    onClick = { viewModel.setShowPortfolioSheet(true) },
+                                    modifier = Modifier
+                                        .weight(0.75f)
+                                        .height(50.dp)
+                                        .testTag("open_bank_action_button")
+                                ) {
+                                    Text("Bank")
+                                }
+                                Button(
+                                    onClick = { viewModel.rollDice() },
+                                    modifier = Modifier
+                                        .weight(1.65f)
+                                        .height(50.dp)
+                                        .testTag("roll_dice_button")
+                                ) {
+                                    Icon(Icons.Rounded.Casino, contentDescription = stringResource(R.string.cd_roll_dice))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Roll Orbital Dice", style = MaterialTheme.typography.titleMedium)
+                                }
                             }
                         }
                     }
@@ -521,7 +548,7 @@ private fun TurnControlBar(
                                     .height(48.dp)
                                     .testTag("manage_sectors_button")
                             ) {
-                                Text("Sectors")
+                                Text("Lunar Bank")
                             }
                             Button(
                                 onClick = { viewModel.endTurn() },
