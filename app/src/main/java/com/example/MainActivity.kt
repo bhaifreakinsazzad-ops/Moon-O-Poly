@@ -14,6 +14,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.data.MoonBoardData
+import com.example.model.BoardLayoutStyle
+import com.example.model.BoardTile
 import com.example.model.PlayerSetupConfig
 import com.example.ui.screens.GameBoardScreen
 import com.example.ui.screens.LobbyScreen
@@ -41,6 +43,8 @@ class MainActivity : ComponentActivity() {
                 var lastConfigs by remember { mutableStateOf(MoonBoardData.defaultSetupConfigs().take(3)) }
                 var lastStartingCredits by remember { mutableStateOf(1500) }
                 var lastOasisEnabled by remember { mutableStateOf(true) }
+                var lastCustomTiles by remember { mutableStateOf(MoonBoardData.createInitialBoard()) }
+                var lastBoardLayoutStyle by remember { mutableStateOf(BoardLayoutStyle.ORBITAL_RING) }
 
                 NavHost(
                     navController = navController,
@@ -49,11 +53,13 @@ class MainActivity : ComponentActivity() {
                     composable<LobbyRoute> {
                         LobbyScreen(
                             storedSettings = storedSettings,
-                            onStartGame = { configs, credits, oasisEnabled ->
+                            onStartGame = { configs, credits, oasisEnabled, customTiles, layoutStyle ->
                                 lastConfigs = configs
                                 lastStartingCredits = credits
                                 lastOasisEnabled = oasisEnabled
-                                viewModel.startNewGame(configs, credits, oasisEnabled)
+                                lastCustomTiles = customTiles
+                                lastBoardLayoutStyle = layoutStyle
+                                viewModel.startNewGame(configs, credits, oasisEnabled, customTiles, layoutStyle)
                                 navController.navigate(GameRoute) {
                                     launchSingleTop = true
                                 }
@@ -70,7 +76,13 @@ class MainActivity : ComponentActivity() {
                                 navController.popBackStack(LobbyRoute, inclusive = false)
                             },
                             onPlayAgain = {
-                                viewModel.startNewGame(lastConfigs, lastStartingCredits, lastOasisEnabled)
+                                viewModel.startNewGame(
+                                    lastConfigs,
+                                    lastStartingCredits,
+                                    lastOasisEnabled,
+                                    lastCustomTiles,
+                                    lastBoardLayoutStyle
+                                )
                             }
                         )
                     }

@@ -446,7 +446,7 @@ private fun OwnedSectorsTab(
                                 modifier = Modifier
                                     .size(12.dp)
                                     .clip(CircleShape)
-                                    .background(Color(tile.sectorColor.colorValue))
+                                    .background(Color(tile.displayColorValue))
                             )
                             Column {
                                 Text(
@@ -599,7 +599,7 @@ private fun MarketDirectoryTab(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clip(CircleShape)
-                                .background(Color(tile.sectorColor.colorValue))
+                                .background(Color(tile.displayColorValue))
                         )
                         Column {
                             Text(tile.name, style = MaterialTheme.typography.titleMedium)
@@ -676,7 +676,7 @@ private fun EconomyLedgerTab(state: GameUiState) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PlayerTokenBadge(player.token, Color(player.colorValue), size = 24.dp)
+                        PlayerTokenBadge(player.token, Color(player.colorValue), size = 24.dp, tokenStyle = player.tokenStyle)
                         Column {
                             Text(player.name, style = MaterialTheme.typography.titleMedium)
                             Text(

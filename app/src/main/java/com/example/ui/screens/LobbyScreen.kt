@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,18 +21,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -59,23 +64,39 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.MoonBoardData
 import com.example.data.StoredGameSettings
+import com.example.model.BoardLayoutStyle
+import com.example.model.BoardTile
 import com.example.model.PlayerSetupConfig
-import com.example.model.TokenType
+import com.example.model.TileType
 import com.example.ui.components.PlayerTokenBadge
+import com.example.ui.components.SectorCustomizerSheet
+import com.example.ui.components.TokenCustomizerDialog
 
 @Composable
 fun LobbyScreen(
     storedSettings: StoredGameSettings,
-    onStartGame: (List<PlayerSetupConfig>, Int, Boolean) -> Unit
+    onStartGame: (List<PlayerSetupConfig>, Int, Boolean, List<BoardTile>, BoardLayoutStyle) -> Unit
 ) {
     var playerCount by remember { mutableIntStateOf(3) }
     var startingCredits by remember { mutableIntStateOf(storedSettings.startingCredits) }
     var oasisJackpotEnabled by remember { mutableStateOf(storedSettings.oasisJackpotEnabled) }
+    var selectedPreset by remember { mutableStateOf(MoonBoardData.BoardPreset.APOLLO_CLASSIC) }
+    var boardLayoutStyle by remember { mutableStateOf(BoardLayoutStyle.ORBITAL_RING) }
+
+    val customTiles = remember {
+        mutableStateListOf<BoardTile>().apply {
+            addAll(MoonBoardData.createInitialBoard())
+        }
+    }
+
     val playerConfigs = remember {
         mutableStateListOf<PlayerSetupConfig>().apply {
             addAll(MoonBoardData.defaultSetupConfigs())
         }
     }
+
+    var editingTokenPlayerIndex by remember { mutableStateOf<Int?>(null) }
+    var showSectorCustomizer by remember { mutableStateOf(false) }
 
     LaunchedEffect(storedSettings) {
         startingCredits = storedSettings.startingCredits
@@ -102,7 +123,9 @@ fun LobbyScreen(
                             onStartGame(
                                 playerConfigs.take(playerCount).toList(),
                                 startingCredits,
-                                oasisJackpotEnabled
+                                oasisJackpotEnabled,
+                                customTiles.toList(),
+                                boardLayoutStyle
                             )
                         },
                         modifier = Modifier
@@ -174,7 +197,7 @@ fun LobbyScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "Claim moon sectors, construct bio-domes, and outlast orbital rivals.",
+                                text = "Claim moon sectors, customize your orbital ring, and outlast rivals.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -213,7 +236,7 @@ fun LobbyScreen(
 
                 // Player Count Selection
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Commanders", style = MaterialTheme.typography.titleLarge)
+                    Text("Commanders & Tokens", style = MaterialTheme.typography.titleLarge)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -254,22 +277,20 @@ fun LobbyScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                // Tap badge to cycle token
+                                // Tap badge to open Token Customizer (emblem, frame style, color)
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            val values = TokenType.entries
-                                            val nextToken = values[(cfg.token.ordinal + 1) % values.size]
-                                            playerConfigs[idx] = cfg.copy(token = nextToken)
-                                        },
+                                        .clickable { editingTokenPlayerIndex = idx }
+                                        .testTag("customize_token_$idx"),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     PlayerTokenBadge(
                                         token = cfg.token,
                                         color = Color(cfg.colorValue),
-                                        size = 38.dp
+                                        size = 40.dp,
+                                        tokenStyle = cfg.tokenStyle
                                     )
                                 }
 
@@ -279,7 +300,7 @@ fun LobbyScreen(
                                         playerConfigs[idx] = cfg.copy(name = newName.take(14))
                                     },
                                     singleLine = true,
-                                    label = { Text("P${idx + 1} (${cfg.token.displayName})") },
+                                    label = { Text("P${idx + 1} • ${cfg.token.displayName}") },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("player_name_input_$idx")
@@ -303,6 +324,119 @@ fun LobbyScreen(
                                         .testTag("player_bot_toggle_$idx")
                                 )
                             }
+                        }
+                    }
+                    Text(
+                        text = "Tip: Tap any player token badge to customize vessel icon, frame style, and color.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Orbital Board & Moon Sectors Customization Card
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                                Column {
+                                    Text("Orbital Board & Sectors", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        text = "${selectedPreset.title} • ${boardLayoutStyle.displayName}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                customTiles
+                                    .filter { it.type == TileType.PROPERTY }
+                                    .distinctBy { it.sectorColor }
+                                    .take(5)
+                                    .forEach { sample ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(sample.displayColorValue))
+                                        )
+                                    }
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            MoonBoardData.BoardPreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = selectedPreset == preset,
+                                    onClick = {
+                                        selectedPreset = preset
+                                        customTiles.clear()
+                                        customTiles.addAll(MoonBoardData.createBoardForPreset(preset))
+                                    },
+                                    label = { Text(preset.title, maxLines = 1) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("lobby_preset_${preset.name}")
+                                )
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            BoardLayoutStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = boardLayoutStyle == style,
+                                    onClick = { boardLayoutStyle = style },
+                                    label = { Text(style.displayName, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.secondary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("lobby_layout_${style.name}")
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showSectorCustomizer = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_sector_customizer_button")
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Customize Moon Sectors & Map")
                         }
                     }
                 }
@@ -362,5 +496,60 @@ fun LobbyScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    editingTokenPlayerIndex?.let { idx ->
+        val cfg = playerConfigs.getOrNull(idx)
+        if (cfg != null) {
+            TokenCustomizerDialog(
+                playerName = cfg.name.ifBlank { "Player ${idx + 1}" },
+                initialToken = cfg.token,
+                initialColorValue = cfg.colorValue,
+                initialStyle = cfg.tokenStyle,
+                onDismiss = { editingTokenPlayerIndex = null },
+                onApply = { newToken, newColor, newStyle ->
+                    playerConfigs[idx] = cfg.copy(
+                        token = newToken,
+                        colorValue = newColor,
+                        tokenStyle = newStyle
+                    )
+                    editingTokenPlayerIndex = null
+                }
+            )
+        }
+    }
+
+    if (showSectorCustomizer) {
+        SectorCustomizerSheet(
+            tiles = customTiles,
+            selectedPreset = selectedPreset,
+            boardLayoutStyle = boardLayoutStyle,
+            onSelectPreset = { preset ->
+                selectedPreset = preset
+                customTiles.clear()
+                customTiles.addAll(MoonBoardData.createBoardForPreset(preset))
+            },
+            onSelectLayoutStyle = { boardLayoutStyle = it },
+            onUpdateTile = { updated ->
+                val idx = customTiles.indexOfFirst { it.index == updated.index }
+                if (idx >= 0) {
+                    customTiles[idx] = updated
+                }
+            },
+            onApplyColorToGroup = { targetTile, newColor ->
+                for (i in customTiles.indices) {
+                    val t = customTiles[i]
+                    if (t.sectorColor == targetTile.sectorColor && t.type == TileType.PROPERTY) {
+                        customTiles[i] = t.copy(customColorValue = newColor)
+                    }
+                }
+            },
+            onResetBoard = {
+                selectedPreset = MoonBoardData.BoardPreset.APOLLO_CLASSIC
+                customTiles.clear()
+                customTiles.addAll(MoonBoardData.createInitialBoard())
+            },
+            onDismiss = { showSectorCustomizer = false }
+        )
     }
 }

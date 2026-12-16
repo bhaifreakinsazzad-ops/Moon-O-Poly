@@ -60,7 +60,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.TrackChanges
 import com.example.R
+import com.example.model.BoardLayoutStyle
 import com.example.model.GameUiState
 import com.example.model.Player
 import com.example.model.TurnPhase
@@ -72,6 +76,7 @@ import com.example.ui.components.LunarBoard
 import com.example.ui.components.PlayerTokenBadge
 import com.example.ui.components.PurchaseTileDialog
 import com.example.ui.components.TileInspectorSheet
+import com.example.ui.components.TokenCustomizerDialog
 import com.example.ui.components.VictoryDialog
 import com.example.viewmodel.MoonGameViewModel
 
@@ -84,6 +89,7 @@ fun GameBoardScreen(
     onPlayAgain: () -> Unit
 ) {
     var showExitConfirm by remember { mutableStateOf(false) }
+    var customizingPlayerId by remember { mutableStateOf<Int?>(null) }
 
     BackHandler {
         showExitConfirm = true
@@ -112,6 +118,27 @@ fun GameBoardScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            val nextStyle = if (state.boardLayoutStyle == BoardLayoutStyle.ORBITAL_RING) {
+                                BoardLayoutStyle.TACTICAL_GRID
+                            } else {
+                                BoardLayoutStyle.ORBITAL_RING
+                            }
+                            viewModel.setBoardLayoutStyle(nextStyle)
+                        },
+                        modifier = Modifier.testTag("toggle_board_layout_button")
+                    ) {
+                        Icon(
+                            imageVector = if (state.boardLayoutStyle == BoardLayoutStyle.ORBITAL_RING) {
+                                Icons.Rounded.TrackChanges
+                            } else {
+                                Icons.Rounded.GridView
+                            },
+                            contentDescription = "Switch Board Layout (${state.boardLayoutStyle.displayName})",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(
                         onClick = { viewModel.setShowPortfolioSheet(true) },
                         modifier = Modifier.testTag("open_portfolio_button")
@@ -175,7 +202,11 @@ fun GameBoardScreen(
                             .padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        PlayerRosterStrip(state = state, isVertical = false)
+                        PlayerRosterStrip(
+                            state = state,
+                            isVertical = false,
+                            onCustomizePlayer = { customizingPlayerId = it }
+                        )
                         TurnControlBar(state = state, viewModel = viewModel)
                         ActivityLogPanel(state = state, modifier = Modifier.weight(1f))
                     }
@@ -187,7 +218,11 @@ fun GameBoardScreen(
                         .navigationBarsPadding(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PlayerRosterStrip(state = state, isVertical = false)
+                    PlayerRosterStrip(
+                        state = state,
+                        isVertical = false,
+                        onCustomizePlayer = { customizingPlayerId = it }
+                    )
 
                     LunarBoard(
                         state = state,
@@ -291,6 +326,23 @@ fun GameBoardScreen(
         GameRulesSheet(onDismiss = { viewModel.setShowRulesSheet(false) })
     }
 
+    customizingPlayerId?.let { targetId ->
+        val player = state.players.firstOrNull { it.id == targetId && !it.isBankrupt }
+        if (player != null) {
+            TokenCustomizerDialog(
+                playerName = player.name,
+                initialToken = player.token,
+                initialColorValue = player.colorValue,
+                initialStyle = player.tokenStyle,
+                onDismiss = { customizingPlayerId = null },
+                onApply = { newToken, newColor, newStyle ->
+                    viewModel.customizePlayerToken(player.id, newToken, newColor, newStyle)
+                    customizingPlayerId = null
+                }
+            )
+        }
+    }
+
     if (showExitConfirm) {
         AlertDialog(
             onDismissRequest = { showExitConfirm = false },
@@ -320,7 +372,8 @@ fun GameBoardScreen(
 @Composable
 private fun PlayerRosterStrip(
     state: GameUiState,
-    isVertical: Boolean
+    isVertical: Boolean,
+    onCustomizePlayer: (Int) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -335,6 +388,7 @@ private fun PlayerRosterStrip(
                 ownedCount = ownedCount,
                 currentSector = currentSector,
                 isActive = isActive,
+                onClick = { if (!player.isBankrupt) onCustomizePlayer(player.id) },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -347,6 +401,7 @@ private fun PlayerHudCard(
     ownedCount: Int,
     currentSector: String,
     isActive: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val playerColor = Color(player.colorValue)
@@ -355,11 +410,14 @@ private fun PlayerHudCard(
         color = if (isActive) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
         modifier = modifier
             .alpha(if (player.isBankrupt) 0.4f else 1f)
+            .clip(RoundedCornerShape(12.dp))
             .border(
                 width = if (isActive) 1.5.dp else 1.dp,
                 color = if (isActive) playerColor else MaterialTheme.colorScheme.outline,
                 shape = RoundedCornerShape(12.dp)
             )
+            .clickable(enabled = !player.isBankrupt, onClick = onClick)
+            .testTag("player_hud_card_${player.id}")
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -369,7 +427,13 @@ private fun PlayerHudCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                PlayerTokenBadge(player.token, playerColor, size = 18.dp)
+                PlayerTokenBadge(
+                    token = player.token,
+                    color = playerColor,
+                    size = 18.dp,
+                    tokenStyle = player.tokenStyle,
+                    isActive = isActive
+                )
                 Text(
                     text = player.name,
                     style = MaterialTheme.typography.labelMedium,

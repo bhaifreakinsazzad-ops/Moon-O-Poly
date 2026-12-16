@@ -8,6 +8,7 @@ import com.example.data.SettingsRepository
 import com.example.data.StoredGameSettings
 import com.example.model.BankTransaction
 import com.example.model.BankTransactionType
+import com.example.model.BoardLayoutStyle
 import com.example.model.BoardTile
 import com.example.model.CardEffect
 import com.example.model.DeckType
@@ -17,6 +18,8 @@ import com.example.model.GameUiState
 import com.example.model.Player
 import com.example.model.PlayerSetupConfig
 import com.example.model.TileType
+import com.example.model.TokenStyle
+import com.example.model.TokenType
 import com.example.model.TurnPhase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,7 +50,9 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
     fun startNewGame(
         configs: List<PlayerSetupConfig>,
         startingCredits: Int,
-        oasisJackpotEnabled: Boolean
+        oasisJackpotEnabled: Boolean,
+        customTiles: List<BoardTile> = MoonBoardData.createInitialBoard(),
+        boardLayoutStyle: BoardLayoutStyle = BoardLayoutStyle.ORBITAL_RING
     ) {
         botJob?.cancel()
         cosmicDeck = MoonBoardData.cosmicEventDeck.shuffled().toMutableList()
@@ -60,8 +65,13 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
                 isBot = cfg.isBot,
                 token = cfg.token,
                 colorValue = cfg.colorValue,
-                credits = startingCredits
+                credits = startingCredits,
+                tokenStyle = cfg.tokenStyle
             )
+        }
+
+        val cleanTiles = customTiles.map {
+            it.copy(ownerId = null, outpostsCount = 0, isMortgaged = false)
         }
 
         viewModelScope.launch {
@@ -72,17 +82,51 @@ class MoonGameViewModel(application: Application) : AndroidViewModel(application
             isGameActive = true,
             players = players,
             activePlayerIndex = 0,
-            tiles = MoonBoardData.createInitialBoard(),
+            tiles = cleanTiles,
             colonyPool = 100,
             oasisJackpotEnabled = oasisJackpotEnabled,
             turnNumber = 1,
             phase = TurnPhase.ReadyToRoll,
             logs = listOf(
                 createLog(1, "Mission started! ${players.first().name} leads off at Launchpad.", players.first().colorValue)
-            )
+            ),
+            boardLayoutStyle = boardLayoutStyle
         )
 
         scheduleBotTurnIfNeeded()
+    }
+
+    fun setBoardLayoutStyle(style: BoardLayoutStyle) {
+        _uiState.update { it.copy(boardLayoutStyle = style) }
+    }
+
+    fun customizePlayerToken(
+        playerId: Int,
+        token: TokenType,
+        colorValue: Long,
+        tokenStyle: TokenStyle
+    ) {
+        updatePlayer(playerId) {
+            it.copy(token = token, colorValue = colorValue, tokenStyle = tokenStyle)
+        }
+    }
+
+    fun customizeSector(
+        tileIndex: Int,
+        name: String,
+        shortName: String,
+        customColorValue: Long?
+    ) {
+        val cleanName = name.trim().take(28)
+        val cleanShort = shortName.trim().take(11)
+        if (cleanName.isEmpty() || cleanShort.isEmpty()) return
+        updateTile(tileIndex) { tile ->
+            tile.copy(
+                name = cleanName,
+                shortName = cleanShort,
+                customColorValue = customColorValue
+            )
+        }
     }
 
     fun exitToLobby() {

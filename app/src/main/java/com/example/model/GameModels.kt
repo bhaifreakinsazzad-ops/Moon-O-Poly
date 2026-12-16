@@ -4,7 +4,23 @@ enum class TokenType(val displayName: String) {
     ROCKET("Starship"),
     ROVER("Lunar Rover"),
     SATELLITE("Orbiter"),
-    HELMET("Astro-Helm")
+    HELMET("Astro-Helm"),
+    LANDER("Moon Lander"),
+    COMET("Comet"),
+    OBSERVATORY("Deep Dish"),
+    CRYSTAL("He-3 Core")
+}
+
+enum class TokenStyle(val displayName: String) {
+    ORBITAL_RING("Orbital Ring"),
+    HEX_SHIELD("Hex Shield"),
+    STAR_CREST("Star Crest"),
+    SOLAR_DISC("Solar Disc")
+}
+
+enum class BoardLayoutStyle(val displayName: String, val description: String) {
+    ORBITAL_RING("Orbital Track", "Glowing trajectory rings & celestial pods"),
+    TACTICAL_GRID("Command Grid", "Crisp mission-control sector tiles")
 }
 
 enum class SectorColor(val colorValue: Long, val label: String) {
@@ -44,8 +60,10 @@ data class BoardTile(
     val ownerId: Int? = null,
     val outpostsCount: Int = 0, // 0..3 = Outposts, 4 = Grand Bio-Dome
     val isMortgaged: Boolean = false,
-    val subtitle: String = ""
+    val subtitle: String = "",
+    val customColorValue: Long? = null
 ) {
+    val displayColorValue: Long get() = customColorValue ?: sectorColor.colorValue
     val mortgageValue: Int get() = price / 2
     val unmortgageCost: Int get() = (mortgageValue * 11 + 9) / 10
     val outpostSalvageValue: Int get() = buildCost / 2
@@ -109,7 +127,8 @@ data class PlayerSetupConfig(
     val name: String,
     val isBot: Boolean,
     val token: TokenType,
-    val colorValue: Long
+    val colorValue: Long,
+    val tokenStyle: TokenStyle = TokenStyle.ORBITAL_RING
 )
 
 data class Player(
@@ -125,7 +144,8 @@ data class Player(
     val escapePasses: Int = 0,
     val isBankrupt: Boolean = false,
     val doublesStreak: Int = 0,
-    val orbitsCompleted: Int = 0
+    val orbitsCompleted: Int = 0,
+    val tokenStyle: TokenStyle = TokenStyle.ORBITAL_RING
 )
 
 enum class DeckType(val label: String) {
@@ -213,7 +233,8 @@ data class GameUiState(
     val transactions: List<BankTransaction> = emptyList(),
     val inspectedTileIndex: Int? = null,
     val showPortfolioSheet: Boolean = false,
-    val showRulesSheet: Boolean = false
+    val showRulesSheet: Boolean = false,
+    val boardLayoutStyle: BoardLayoutStyle = BoardLayoutStyle.ORBITAL_RING
 ) {
     val activePlayer: Player?
         get() = players.getOrNull(activePlayerIndex)

@@ -7,6 +7,7 @@ import com.example.model.EventCard
 import com.example.model.PlayerSetupConfig
 import com.example.model.SectorColor
 import com.example.model.TileType
+import com.example.model.TokenStyle
 import com.example.model.TokenType
 
 object MoonBoardData {
@@ -18,36 +19,114 @@ object MoonBoardData {
         0xFF60A5FAL  // Comet Blue
     )
 
+    val selectablePlayerColors = listOf(
+        0xFFF5C542L to "Moon Gold",
+        0xFF2DD4BFL to "Crater Teal",
+        0xFFFB7185L to "Nebula Coral",
+        0xFF60A5FAL to "Comet Blue",
+        0xFFA78BFAL to "Plasma Violet",
+        0xFFFB923CL to "Solar Flare",
+        0xFF34D399L to "Aurora Mint",
+        0xFFF472B6L to "Quasar Pink"
+    )
+
+    val selectableSectorColors = listOf(
+        0xFF9A6B4CL to "Crater Dust",
+        0xFF22D3EEL to "Cyan Ridge",
+        0xFFEC4899L to "Nebula Pink",
+        0xFFF59E0BL to "Solar Amber",
+        0xFF10B981L to "Emerald Core",
+        0xFF818CF8L to "Lunar Indigo",
+        0xFFF97316L to "Regolith Rust",
+        0xFF38BDF8L to "Ice Horizon",
+        0xFF94A3B8L to "Spaceport Steel",
+        0xFFA855F7L to "Orbital Violet"
+    )
+
+    enum class BoardPreset(val title: String, val subtitle: String) {
+        APOLLO_CLASSIC("Apollo Classic", "Historic landing sites & basalt seas"),
+        ARTEMIS_SOUTH_POLE("Artemis South Pole", "Polar ice craters & gateway relays"),
+        FAR_SIDE_FRONTIER("Far Side Frontier", "Deep-space arrays & helium-3 mines")
+    }
+
     fun defaultSetupConfigs(): List<PlayerSetupConfig> = listOf(
         PlayerSetupConfig(
             id = 0,
             name = "Commander",
             isBot = false,
             token = TokenType.ROCKET,
-            colorValue = defaultPlayerColors[0]
+            colorValue = defaultPlayerColors[0],
+            tokenStyle = TokenStyle.ORBITAL_RING
         ),
         PlayerSetupConfig(
             id = 1,
             name = "Luna Bot",
             isBot = true,
             token = TokenType.ROVER,
-            colorValue = defaultPlayerColors[1]
+            colorValue = defaultPlayerColors[1],
+            tokenStyle = TokenStyle.HEX_SHIELD
         ),
         PlayerSetupConfig(
             id = 2,
             name = "Orbit AI",
             isBot = true,
             token = TokenType.SATELLITE,
-            colorValue = defaultPlayerColors[2]
+            colorValue = defaultPlayerColors[2],
+            tokenStyle = TokenStyle.STAR_CREST
         ),
         PlayerSetupConfig(
             id = 3,
             name = "Nova",
             isBot = false,
             token = TokenType.HELMET,
-            colorValue = defaultPlayerColors[3]
+            colorValue = defaultPlayerColors[3],
+            tokenStyle = TokenStyle.SOLAR_DISC
         )
     )
+
+    fun createBoardForPreset(preset: BoardPreset): List<BoardTile> = when (preset) {
+        BoardPreset.APOLLO_CLASSIC -> createInitialBoard()
+        BoardPreset.ARTEMIS_SOUTH_POLE -> createInitialBoard().map { tile ->
+            when (tile.index) {
+                1 -> tile.copy(name = "Cabaeus Crater", shortName = "Cabaeus", subtitle = "Shadowed water-ice rim", customColorValue = 0xFF38BDF8L)
+                3 -> tile.copy(name = "Malapert Peak", shortName = "Malapert", subtitle = "Perpetual sunlight ridge", customColorValue = 0xFF38BDF8L)
+                5 -> tile.copy(name = "Gateway Node A", shortName = "Gate α", subtitle = "Polar orbit transfer")
+                7 -> tile.copy(name = "de Gerlache Basin", shortName = "Gerlache", subtitle = "Cryo-core drill zone", customColorValue = 0xFF818CF8L)
+                8 -> tile.copy(name = "Solar Array South", shortName = "Solar S", subtitle = "4x / 10x dice rent")
+                9 -> tile.copy(name = "Connecting Ridge", shortName = "Ridge", subtitle = "Artemis III landing plateau", customColorValue = 0xFF818CF8L)
+                11 -> tile.copy(name = "Gateway Node B", shortName = "Gate β", subtitle = "Polar orbit transfer")
+                13 -> tile.copy(name = "Faustini Station", shortName = "Faustini", subtitle = "Sub-zero fuel depot", customColorValue = 0xFFF472B6L)
+                15 -> tile.copy(name = "Shoemaker Trench", shortName = "Shoemaker", subtitle = "Deep hydrogen reserve", customColorValue = 0xFFF472B6L)
+                16 -> tile.copy(name = "Shackleton Core", shortName = "Shackleton", subtitle = "Primary polar ice mine", customColorValue = 0xFFF97316L)
+                17 -> tile.copy(name = "Gateway Node C", shortName = "Gate γ", subtitle = "Polar orbit transfer")
+                19 -> tile.copy(name = "Nobile Rim", shortName = "Nobile", subtitle = "Rover testing plain", customColorValue = 0xFFF97316L)
+                20 -> tile.copy(name = "Cryo Refinery", shortName = "CryoRef", subtitle = "4x / 10x dice rent")
+                22 -> tile.copy(name = "Amundsen Spire", shortName = "Amundsen", subtitle = "High-latitude dome", customColorValue = 0xFF34D399L)
+                23 -> tile.copy(name = "Artemis Base Camp", shortName = "BaseCamp", subtitle = "South pole capital", customColorValue = 0xFF34D399L)
+                else -> tile
+            }
+        }
+        BoardPreset.FAR_SIDE_FRONTIER -> createInitialBoard().map { tile ->
+            when (tile.index) {
+                1 -> tile.copy(name = "Tsiolkovskiy Rim", shortName = "Tsiolkov", subtitle = "Dark mare lava floor", customColorValue = 0xFFF97316L)
+                3 -> tile.copy(name = "Daedalus Quiet", shortName = "Daedalus", subtitle = "Radio-silent crater", customColorValue = 0xFFF97316L)
+                5 -> tile.copy(name = "Lagrange Relay 1", shortName = "L2 Hub 1", subtitle = "Far-side comms link")
+                7 -> tile.copy(name = "Hertzsprung Basin", shortName = "Hertz", subtitle = "Multi-ring impact zone", customColorValue = 0xFF22D3EEL)
+                8 -> tile.copy(name = "He-3 Harvester", shortName = "He-3", subtitle = "4x / 10x dice rent")
+                9 -> tile.copy(name = "Korolev Crater", shortName = "Korolev", subtitle = "Regolith mining field", customColorValue = 0xFF22D3EEL)
+                11 -> tile.copy(name = "Lagrange Relay 2", shortName = "L2 Hub 2", subtitle = "Far-side comms link")
+                13 -> tile.copy(name = "Moscoviense Sea", shortName = "Moscov", subtitle = "Rare basaltic plain", customColorValue = 0xFFA855F7L)
+                15 -> tile.copy(name = "Mendel Observatory", shortName = "Mendel", subtitle = "Deep-cosmos dish array", customColorValue = 0xFFA855F7L)
+                16 -> tile.copy(name = "Von Kármán Camp", shortName = "Kármán", subtitle = "Aitken basin outpost", customColorValue = 0xFFF59E0BL)
+                17 -> tile.copy(name = "Lagrange Relay 3", shortName = "L2 Hub 3", subtitle = "Far-side comms link")
+                19 -> tile.copy(name = "Apollo Far Basin", shortName = "FarBasin", subtitle = "Mantle mineral quarry", customColorValue = 0xFFF59E0BL)
+                20 -> tile.copy(name = "Antimatter Reactor", shortName = "Reactor", subtitle = "4x / 10x dice rent")
+                22 -> tile.copy(name = "South Aitken Spire", shortName = "Aitken", subtitle = "Megabasin command", customColorValue = 0xFF10B981L)
+                23 -> tile.copy(name = "Deep Space Citadel", shortName = "Citadel", subtitle = "Far-side crown jewel", customColorValue = 0xFF10B981L)
+                else -> tile
+            }
+        }
+    }
 
     /**
      * 24-tile square orbital board arranged clockwise around a 7x7 perimeter.

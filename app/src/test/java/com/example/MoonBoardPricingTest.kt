@@ -115,4 +115,22 @@ class MoonBoardPricingTest {
         assertEquals(500 + 160 + 280, state.netWorthFor(0))
         assertEquals(80 + 140, state.liquidationPotentialFor(0))
     }
+
+    @Test
+    fun presetBoards_preserve24PerimeterTilesAndCustomColors() {
+        MoonBoardData.BoardPreset.entries.forEach { preset ->
+            val board = MoonBoardData.createBoardForPreset(preset)
+            assertEquals(24, board.size)
+            val coords = board.map { MoonBoardData.gridPositionForTile(it.index) }.toSet()
+            assertEquals(24, coords.size)
+        }
+
+        val customTile = MoonBoardData.createInitialBoard()[1].copy(
+            name = "Buzz Aldrin Basin",
+            shortName = "Aldrin",
+            customColorValue = 0xFFA78BFAL
+        )
+        assertEquals(0xFFA78BFAL, customTile.displayColorValue)
+        assertEquals(SectorColor.CRATER_DUST, customTile.sectorColor)
+    }
 }

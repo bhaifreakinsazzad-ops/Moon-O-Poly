@@ -75,7 +75,7 @@ fun PurchaseTileDialog(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(tile.sectorColor.colorValue))
+                        .background(Color(tile.displayColorValue))
                 )
                 Text(
                     text = tile.name,
@@ -314,7 +314,8 @@ fun VictoryDialog(
                 PlayerTokenBadge(
                     token = winner.token,
                     color = Color(winner.colorValue),
-                    size = 48.dp
+                    size = 48.dp,
+                    tokenStyle = winner.tokenStyle
                 )
                 Text(
                     text = "${winner.name} wins Moon-O-Poly!",
@@ -377,7 +378,7 @@ fun TileInspectorSheet(
                     .fillMaxWidth()
                     .height(10.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(tile.sectorColor.colorValue))
+                    .background(Color(tile.displayColorValue))
             )
 
             Row(
@@ -408,7 +409,7 @@ fun TileInspectorSheet(
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(12.dp)
                 ) {
-                    PlayerTokenBadge(owner.token, Color(owner.colorValue), size = 28.dp)
+                    PlayerTokenBadge(owner.token, Color(owner.colorValue), size = 28.dp, tokenStyle = owner.tokenStyle)
                     Text(
                         text = "Owned by ${owner.name}" + if (tile.isMortgaged) " (MORTGAGED)" else "",
                         style = MaterialTheme.typography.titleMedium,
